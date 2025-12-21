@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 from aiohttp import ClientSession
 
 from nanokvm.client import NanoKVMClient
+from nanokvm.models import MouseButton
 
 
 async def test_mouse_move_abs() -> None:
@@ -72,7 +73,7 @@ async def test_mouse_down() -> None:
         mock_ws.closed = False
         client._ws = mock_ws
 
-        await client.mouse_down("left")
+        await client.mouse_down(MouseButton.LEFT)
 
         # Verify the WebSocket send was called with correct parameters
         mock_ws.send_json.assert_called_once()
@@ -97,7 +98,7 @@ async def test_mouse_up() -> None:
         mock_ws.closed = False
         client._ws = mock_ws
 
-        await client.mouse_up("right")
+        await client.mouse_up()
 
         # Verify the WebSocket send was called with correct parameters
         mock_ws.send_json.assert_called_once()
@@ -122,7 +123,7 @@ async def test_mouse_click_without_position() -> None:
         mock_ws.closed = False
         client._ws = mock_ws
 
-        await client.mouse_click("left")
+        await client.mouse_click(MouseButton.LEFT)
 
         # Should send two events: down and up
         assert mock_ws.send_json.call_count == 2
@@ -152,7 +153,7 @@ async def test_mouse_click_with_position() -> None:
         mock_ws.closed = False
         client._ws = mock_ws
 
-        await client.mouse_click("middle", 0.25, 0.75)
+        await client.mouse_click(MouseButton.MIDDLE, 0.25, 0.75)
 
         # Should send three events: move_abs, down, and up
         assert mock_ws.send_json.call_count == 3
@@ -234,16 +235,16 @@ async def test_button_mapping() -> None:
         client._ws = mock_ws
 
         # Test left button
-        await client.mouse_down("left")
+        await client.mouse_down(MouseButton.LEFT)
         message = mock_ws.send_json.call_args[0][0]
-        assert message[2] == 1  # left button
+        assert message[2] == MouseButton.LEFT
 
         # Test right button
-        await client.mouse_down("right")
+        await client.mouse_down(MouseButton.RIGHT)
         message = mock_ws.send_json.call_args[0][0]
-        assert message[2] == 2  # right button
+        assert message[2] == MouseButton.RIGHT
 
         # Test middle button
-        await client.mouse_down("middle")
+        await client.mouse_down(MouseButton.MIDDLE)
         message = mock_ws.send_json.call_args[0][0]
-        assert message[2] == 4  # middle button
+        assert message[2] == MouseButton.MIDDLE

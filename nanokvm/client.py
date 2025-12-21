@@ -48,6 +48,7 @@ from .models import (
     LoginReq,
     LoginRsp,
     MountImageReq,
+    MouseButton,
     MouseJigglerMode,
     PasteReq,
     SetGpioReq,
@@ -727,37 +728,40 @@ class NanoKVMClient:
         """
         await self._send_mouse_event(3, 0, dx, dy)
 
-    async def mouse_down(self, button: str = "left") -> None:
+    async def mouse_down(self, button: MouseButton = MouseButton.LEFT) -> None:
         """
         Press a mouse button.
 
         Args:
-            button: Mouse button to press ("left", "right", "middle")
+            button: Mouse button to press (MouseButton.LEFT, MouseButton.RIGHT,
+                MouseButton.MIDDLE)
         """
-        button_map = {"left": 1, "right": 2, "middle": 4}
-        button_code = button_map.get(button.lower(), 1)
-        await self._send_mouse_event(1, button_code, 0.0, 0.0)
+        await self._send_mouse_event(1, int(button), 0.0, 0.0)
 
-    async def mouse_up(self, button: str = "left") -> None:
+    async def mouse_up(self) -> None:
         """
         Release a mouse button.
 
-        Args:
-            button: Mouse button to release ("left", "right", "middle")
+        Note: Mouse up event always uses button_state=0 per the NanoKVM protocol.
         """
-        # Mouse up event uses button_state=0
         await self._send_mouse_event(0, 0, 0.0, 0.0)
 
     async def mouse_click(
-        self, button: str = "left", x: float | None = None, y: float | None = None
+        self,
+        button: MouseButton = MouseButton.LEFT,
+        x: float | None = None,
+        y: float | None = None,
     ) -> None:
         """
         Click a mouse button at current position or specified coordinates.
 
         Args:
-            button: Mouse button to click ("left", "right", "middle")
-            x: Optional X coordinate (0.0 to 1.0) for absolute positioning before click
-            y: Optional Y coordinate (0.0 to 1.0) for absolute positioning before click
+            button: Mouse button to click (MouseButton.LEFT, MouseButton.RIGHT,
+                MouseButton.MIDDLE)
+            x: Optional X coordinate (0.0 to 1.0) for absolute positioning
+                before click
+            y: Optional Y coordinate (0.0 to 1.0) for absolute positioning
+                before click
         """
         # Move to position if coordinates provided
         if x is not None and y is not None:
@@ -770,7 +774,7 @@ class NanoKVMClient:
         # Small delay between down and up
         await asyncio.sleep(0.05)
         # Send mouse up
-        await self.mouse_up(button)
+        await self.mouse_up()
 
     async def mouse_scroll(self, dx: int, dy: int) -> None:
         """
