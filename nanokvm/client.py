@@ -109,22 +109,50 @@ class NanoKVMClient:
     def __init__(
         self,
         url: str,
-        session: ClientSession,
+        session: ClientSession | None = None,
         *,
         token: str | None = None,
         request_timeout: int = 10,
     ) -> None:
-        """Initialize the NanoKVM client."""
+        """
+        Initialize the NanoKVM client.
+
+        Args:
+            url: Base URL of the NanoKVM API (e.g., "http://192.168.1.1/api/")
+            session: Optional aiohttp ClientSession. If not provided, one will
+                be created and managed automatically when using the client as
+                an async context manager.
+            token: Optional pre-existing authentication token
+            request_timeout: Request timeout in seconds (default: 10)
+        """
         self.url = yarl.URL(url)
         self.session = session
         self._token = token
         self._request_timeout = request_timeout
         self._ws: aiohttp.ClientWebSocketResponse | None = None
+        self._owns_session = session is None
 
     @property
     def token(self) -> str | None:
         """Return the current auth token."""
         return self._token
+
+    async def __aenter__(self) -> NanoKVMClient:
+        """Async context manager entry."""
+        if self._owns_session:
+            self.session = ClientSession()
+        return self
+
+    async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+        """Async context manager exit - cleanup resources."""
+        await self.close()
+
+    async def close(self) -> None:
+        """Close all connections and cleanup resources."""
+        await self.close_ws()
+        if self._owns_session and self.session is not None:
+            await self.session.close()
+            self.session = None
 
     @contextlib.asynccontextmanager
     async def _request(
@@ -136,6 +164,12 @@ class NanoKVMClient:
         **kwargs: Any,
     ) -> AsyncIterator[ClientResponse]:
         """Make an API request."""
+        if self.session is None:
+            raise RuntimeError(
+                "Client session not initialized. Use the client as an async "
+                "context manager: 'async with NanoKVMClient(url) as client:'"
+            )
+
         cookies = {}
         if authenticate:
             if not self._token:
@@ -660,6 +694,12 @@ class NanoKVMClient:
     async def _get_ws(self) -> aiohttp.ClientWebSocketResponse:
         """Get or create WebSocket connection for mouse events."""
         if self._ws is None or self._ws.closed:
+            if self.session is None:
+                raise RuntimeError(
+                    "Client session not initialized. Use the client as an async "
+                    "context manager: 'async with NanoKVMClient(url) as client:'"
+                )
+
             if not self._token:
                 raise NanoKVMNotAuthenticatedError("Client is not authenticated")
 
