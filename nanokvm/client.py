@@ -118,6 +118,7 @@ class NanoKVMClient:
         self.session = session
         self._token = token
         self._request_timeout = request_timeout
+        self._ws: aiohttp.ClientWebSocketResponse | None = None
 
     @property
     def token(self) -> str | None:
@@ -654,3 +655,129 @@ class NanoKVMClient:
             "/vm/mouse-jiggler",
             data=SetMouseJigglerReq(enabled=enabled, mode=mode),
         )
+
+    async def _get_ws(self) -> aiohttp.ClientWebSocketResponse:
+        """Get or create WebSocket connection for mouse events."""
+        if self._ws is None or self._ws.closed:
+            if not self._token:
+                raise NanoKVMNotAuthenticatedError("Client is not authenticated")
+
+            # WebSocket URL uses ws:// or wss:// scheme
+            scheme = "ws" if self.url.scheme == "http" else "wss"
+            ws_url = self.url.with_scheme(scheme) / "ws"
+
+            self._ws = await self.session.ws_connect(
+                str(ws_url),
+                headers={"Cookie": f"nano-kvm-token={self._token}"},
+            )
+        return self._ws
+
+    async def close_ws(self) -> None:
+        """Close the WebSocket connection."""
+        if self._ws is not None and not self._ws.closed:
+            await self._ws.close()
+            self._ws = None
+
+    async def _send_mouse_event(
+        self, event_type: int, button_state: int, x: float, y: float
+    ) -> None:
+        """
+        Send a mouse event via WebSocket.
+
+        Args:
+            event_type: 0=mouse_up, 1=mouse_down, 2=move_abs, 3=move_rel, 4=scroll
+            button_state: Button state (0=no buttons, 1=left, 2=right, 4=middle)
+            x: X coordinate (0.0-1.0 for abs/rel) or scroll amount (int for scroll)
+            y: Y coordinate (0.0-1.0 for abs/rel) or scroll amount (int for scroll)
+        """
+        ws = await self._get_ws()
+
+        # Scale coordinates for absolute and relative movements
+        if event_type in (2, 3):  # move_abs or move_rel
+            x_val = int(x * 32768)
+            y_val = int(y * 32768)
+        else:
+            x_val = int(x)
+            y_val = int(y)
+
+        # Message format: [2, event_type, button_state, x_val, y_val]
+        # where 2 indicates mouse event
+        message = [2, event_type, button_state, x_val, y_val]
+
+        _LOGGER.debug("Sending mouse event: %s", message)
+        await ws.send_json(message)
+
+    async def mouse_move_abs(self, x: float, y: float) -> None:
+        """
+        Move mouse to absolute position.
+
+        Args:
+            x: X coordinate (0.0 to 1.0, left to right)
+            y: Y coordinate (0.0 to 1.0, top to bottom)
+        """
+        await self._send_mouse_event(2, 0, x, y)
+
+    async def mouse_move_rel(self, dx: float, dy: float) -> None:
+        """
+        Move mouse relative to current position.
+
+        Args:
+            dx: Horizontal movement (-1.0 to 1.0)
+            dy: Vertical movement (-1.0 to 1.0)
+        """
+        await self._send_mouse_event(3, 0, dx, dy)
+
+    async def mouse_down(self, button: str = "left") -> None:
+        """
+        Press a mouse button.
+
+        Args:
+            button: Mouse button to press ("left", "right", "middle")
+        """
+        button_map = {"left": 1, "right": 2, "middle": 4}
+        button_code = button_map.get(button.lower(), 1)
+        await self._send_mouse_event(1, button_code, 0.0, 0.0)
+
+    async def mouse_up(self, button: str = "left") -> None:
+        """
+        Release a mouse button.
+
+        Args:
+            button: Mouse button to release ("left", "right", "middle")
+        """
+        # Mouse up event uses button_state=0
+        await self._send_mouse_event(0, 0, 0.0, 0.0)
+
+    async def mouse_click(
+        self, button: str = "left", x: float | None = None, y: float | None = None
+    ) -> None:
+        """
+        Click a mouse button at current position or specified coordinates.
+
+        Args:
+            button: Mouse button to click ("left", "right", "middle")
+            x: Optional X coordinate (0.0 to 1.0) for absolute positioning before click
+            y: Optional Y coordinate (0.0 to 1.0) for absolute positioning before click
+        """
+        # Move to position if coordinates provided
+        if x is not None and y is not None:
+            await self.mouse_move_abs(x, y)
+            # Small delay to ensure position update
+            await asyncio.sleep(0.05)
+
+        # Send mouse down
+        await self.mouse_down(button)
+        # Small delay between down and up
+        await asyncio.sleep(0.05)
+        # Send mouse up
+        await self.mouse_up(button)
+
+    async def mouse_scroll(self, dx: int, dy: int) -> None:
+        """
+        Scroll the mouse wheel.
+
+        Args:
+            dx: Horizontal scroll amount
+            dy: Vertical scroll amount (positive=up, negative=down)
+        """
+        await self._send_mouse_event(4, 0, float(dx), float(dy))
