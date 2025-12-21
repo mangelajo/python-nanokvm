@@ -4,10 +4,6 @@ Async Python client for [NanoKVM](https://github.com/sipeed/NanoKVM).
 
 ## Usage
 
-### Simple Usage (Recommended)
-
-The client automatically manages the HTTP session:
-
 ```python
 from nanokvm.client import NanoKVMClient
 from nanokvm.models import GpioType, MouseButton
@@ -19,6 +15,9 @@ async with NanoKVMClient("http://kvm-8b76.local/api/") as client:
     dev = await client.get_info()
     hw = await client.get_hardware()
     gpio = await client.get_gpio()
+
+    # List available images
+    images = await client.get_images()
 
     # Keyboard input
     await client.paste_text("Hello\nworld!")
@@ -33,25 +32,6 @@ async with NanoKVMClient("http://kvm-8b76.local/api/") as client:
         print(frame)
 
     # Control GPIO
-    await client.push_button(GpioType.POWER, duration_ms=1000)
-```
-
-### Backwards compatible custom Session)
-
-For more control, you can provide your own `ClientSession`:
-
-```python
-from aiohttp import ClientSession
-from nanokvm.client import NanoKVMClient
-from nanokvm.models import GpioType
-
-async with ClientSession() as session:
-    client = NanoKVMClient("http://kvm-8b76.local/api/", session)
-    await client.authenticate("username", "password")
-
-    dev = await client.get_info()
-    hw = await client.get_hardware()
-
     await client.push_button(GpioType.POWER, duration_ms=1000)
 ```
 

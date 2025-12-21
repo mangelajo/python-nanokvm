@@ -7,20 +7,11 @@ from nanokvm.client import NanoKVMApiError, NanoKVMClient
 from nanokvm.models import ApiResponseCode
 
 
-async def test_client() -> None:
-    """Test the NanoKVMClient."""
-    async with ClientSession() as session:
-        client = NanoKVMClient("http://localhost:8888/api/", session)
-        assert client is not None
-
-
 async def test_get_images_success() -> None:
     """Test get_images with a successful response."""
-    async with ClientSession() as session:
-        client = NanoKVMClient(
-            "http://localhost:8888/api/", session, token="test-token"
-        )
-
+    async with NanoKVMClient(
+        "http://localhost:8888/api/", token="test-token"
+    ) as client:
         with aioresponses() as m:
             m.get(
                 "http://localhost:8888/api/storage/image",
@@ -46,11 +37,9 @@ async def test_get_images_success() -> None:
 
 async def test_get_images_empty() -> None:
     """Test get_images with an empty list."""
-    async with ClientSession() as session:
-        client = NanoKVMClient(
-            "http://localhost:8888/api/", session, token="test-token"
-        )
-
+    async with NanoKVMClient(
+        "http://localhost:8888/api/", token="test-token"
+    ) as client:
         with aioresponses() as m:
             m.get(
                 "http://localhost:8888/api/storage/image",
@@ -65,11 +54,9 @@ async def test_get_images_empty() -> None:
 
 async def test_get_images_api_error() -> None:
     """Test get_images with an API error response."""
-    async with ClientSession() as session:
-        client = NanoKVMClient(
-            "http://localhost:8888/api/", session, token="test-token"
-        )
-
+    async with NanoKVMClient(
+        "http://localhost:8888/api/", token="test-token"
+    ) as client:
         with aioresponses() as m:
             m.get(
                 "http://localhost:8888/api/storage/image",
@@ -83,34 +70,16 @@ async def test_get_images_api_error() -> None:
                 assert e.code == ApiResponseCode.FAILURE
                 assert "failed to list images" in e.msg
 
-async def test_client_context_manager_with_session() -> None:
-    """Test the NanoKVMClient as async context manager with provided session."""
-    async with ClientSession() as session:
-        async with NanoKVMClient(
-            "http://localhost:8888/api/", session, token="test-token"
-        ) as client:
-            assert client is not None
-            assert client.session is session
-            # Mock WebSocket to test cleanup
-            mock_ws = AsyncMock()
-            mock_ws.closed = False
-            client._ws = mock_ws
 
-        # After exiting context, WebSocket should be closed
-        mock_ws.close.assert_called_once()
-        # Session should not be closed (we don't own it)
-        assert not session.closed
-
-
-async def test_client_context_manager_without_session() -> None:
-    """Test the NanoKVMClient creates and manages session automatically."""
+async def test_client_context_manager() -> None:
+    """Test the NanoKVMClient as async context manager."""
     async with NanoKVMClient(
         "http://localhost:8888/api/", token="test-token"
     ) as client:
         assert client is not None
-        assert client.session is not None
-        assert isinstance(client.session, ClientSession)
-        session = client.session
+        assert client._session is not None
+        assert isinstance(client._session, ClientSession)
+        session = client._session
         # Mock WebSocket to test cleanup
         mock_ws = AsyncMock()
         mock_ws.closed = False
@@ -121,21 +90,17 @@ async def test_client_context_manager_without_session() -> None:
     assert session.closed
 
 
-async def test_client_without_context_manager_requires_session() -> None:
-    """Test that using client without context manager requires explicit session."""
-    # This should work with explicit session (backward compatible)
-    async with ClientSession() as session:
-        client = NanoKVMClient("http://localhost:8888/api/", session)
-        assert client is not None
-        assert client.session is session
+async def test_client_without_context_manager_fails() -> None:
+    """Test that using client without context manager raises an assertion error."""
+    client = NanoKVMClient("http://localhost:8888/api/")
+    assert client._session is None
 
-    # Using without session and without context manager should fail on first use
-    client_no_session = NanoKVMClient("http://localhost:8888/api/")
-    assert client_no_session.session is None
-
-    # Should raise RuntimeError when trying to make a request
+    # Should raise AssertionError when trying to make a request without context manager
+    error_raised = False
     try:
-        await client_no_session.get_info()
-        raise AssertionError("Expected RuntimeError")
-    except RuntimeError as e:
+        await client.get_info()
+    except AssertionError as e:
+        error_raised = True
         assert "context manager" in str(e)
+
+    assert error_raised, "Expected AssertionError to be raised"
